@@ -21,7 +21,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0; }
 .top {
   position: sticky; top: 0; z-index: 5; background: var(--bg);
   display: flex; align-items: center; justify-content: space-between;
-  padding: calc(env(safe-area-inset-top) + 14px) 0 10px;
+  padding: calc(env(safe-area-inset-top) + 34px) 0 10px;
 }
 h2.section { font-family: var(--serif); font-weight: 400; font-size: 20px; color: var(--muted); margin: 26px 0 0; }
 h2.section span { font-family: var(--sans); font-size: 14px; }
