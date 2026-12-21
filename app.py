@@ -1,0 +1,163 @@
+import os
+import sqlite3
+from datetime import date
+
+from flask import Flask, g, jsonify, render_template, request
+
+DB_PATH = os.environ.get("DB_PATH", "/data/debts.db")
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+
+app = Flask(__name__)
+
+
+def db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_):
+    conn = g.pop("db", None)
+    if conn:
+        conn.close()
+
+
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            description TEXT NOT NULL DEFAULT '',
+            amount REAL NOT NULL DEFAULT 0,
+            sign INTEGER NOT NULL DEFAULT 1,      -- 1 = A borrowed, -1 = A spent
+            paid INTEGER NOT NULL DEFAULT 0,
+            recurring INTEGER NOT NULL DEFAULT 0,
+            paid_month TEXT
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO settings VALUES ('name_a', 'Person A');
+        INSERT OR IGNORE INTO settings VALUES ('name_b', 'Person B');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def row_to_dict(r):
+    return {
+        "id": r["id"],
+        "description": r["description"],
+        "amount": r["amount"],
+        "sign": r["sign"],
+        "paid": bool(r["paid"]),
+        "recurring": bool(r["recurring"]),
+    }
+
+
+def reset_recurring():
+    """Recurring items that were paid in an earlier month become unpaid again."""
+    month = date.today().strftime("%Y-%m")
+    db().execute(
+        "UPDATE items SET paid = 0 WHERE recurring = 1 AND paid = 1 "
+        "AND (paid_month IS NULL OR paid_month != ?)",
+        (month,),
+    )
+    db().commit()
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/state")
+def state():
+    reset_recurring()
+    items = [row_to_dict(r) for r in db().execute("SELECT * FROM items ORDER BY id")]
+    names = {r["key"]: r["value"] for r in db().execute("SELECT * FROM settings")}
+    return jsonify(items=items, name_a=names["name_a"], name_b=names["name_b"])
+
+
+@app.route("/api/items", methods=["POST"])
+def add_item():
+    cur = db().execute("INSERT INTO items (description, amount, sign) VALUES ('', 0, 1)")
+    db().commit()
+    r = db().execute("SELECT * FROM items WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return jsonify(row_to_dict(r))
+
+
+@app.route("/api/items/<int:item_id>", methods=["PATCH"])
+def update_item(item_id):
+    data = request.get_json(force=True)
+    fields, values = [], []
+    if "description" in data:
+        fields.append("description = ?")
+        values.append(str(data["description"])[:200])
+    if "amount" in data:
+        try:
+            amt = max(0.0, float(data["amount"]))
+        except (TypeError, ValueError):
+            amt = 0.0
+        fields.append("amount = ?")
+        values.append(amt)
+    if "sign" in data:
+        fields.append("sign = ?")
+        values.append(1 if int(data["sign"]) >= 0 else -1)
+    if "recurring" in data:
+        fields.append("recurring = ?")
+        values.append(1 if data["recurring"] else 0)
+    if "paid" in data:
+        fields.append("paid = ?")
+        values.append(1 if data["paid"] else 0)
+        fields.append("paid_month = ?")
+        values.append(date.today().strftime("%Y-%m") if data["paid"] else None)
+    if fields:
+        db().execute(f"UPDATE items SET {', '.join(fields)} WHERE id = ?", (*values, item_id))
+        db().commit()
+    return jsonify(ok=True)
+
+
+@app.route("/api/items/<int:item_id>", methods=["DELETE"])
+def delete_item(item_id):
+    db().execute("DELETE FROM items WHERE id = ?", (item_id,))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.route("/api/names", methods=["PUT"])
+def set_names():
+    data = request.get_json(force=True)
+    for key in ("name_a", "name_b"):
+        if key in data:
+            val = str(data[key]).strip()[:30] or ("Person A" if key == "name_a" else "Person B")
+            db().execute("UPDATE settings SET value = ? WHERE key = ?", (val, key))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    return jsonify(
+        name="Debt Tracker",
+        short_name="Debts",
+        start_url="/",
+        display="standalone",
+        background_color="#1a1918",
+        theme_color="#1a1918",
+        icons=[
+            {"src": "/static/icon-180.png", "sizes": "180x180", "type": "image/png"},
+            {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    )
+
+
+init_db()
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8000)

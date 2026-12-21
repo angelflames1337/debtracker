@@ -1,0 +1,9 @@
+services:
+  debtracker:
+    image: ghcr.io/YOUR_GITHUB_USERNAME/debtracker:latest
+    container_name: debtracker
+    ports:
+      - "8000:8000"
+    volumes:
+      - /srv/docker/debtracker:/data
+    restart: unless-stopped
