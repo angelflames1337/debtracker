@@ -14,8 +14,11 @@
   <title>Debt Tracker</title>
 </head>
 <body>
-  <header>
+  <div class="top">
     <h1>Debt tracker</h1>
+    <button id="add" class="add" aria-label="Add line">+</button>
+  </div>
+  <header>
     <div class="names">
       <input id="nameA" class="name" maxlength="30" aria-label="Person A name">
       <span class="vs">&amp;</span>
@@ -26,7 +29,10 @@
 
   <main>
     <ul id="list"></ul>
-    <button id="add" class="add">+ Add line</button>
+    <section id="doneWrap" hidden>
+      <h2 class="section">Completed <span id="doneCount"></span></h2>
+      <ul id="done"></ul>
+    </section>
   </main>
 
   <footer>
