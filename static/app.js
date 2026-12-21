@@ -78,8 +78,15 @@ function render() {
     rec.onclick = () => {
       item.recurring = !item.recurring;
       rec.classList.toggle("on", item.recurring);
+      end.hidden = !item.recurring;
       patch(item.id, { recurring: item.recurring });
     };
+
+    const end = document.createElement("input");
+    end.type = "date"; end.className = "end"; end.value = item.end_date || "";
+    end.title = "Stop recurring after this date (leave empty to repeat forever)";
+    end.hidden = !item.recurring;
+    end.onchange = () => { item.end_date = end.value; patch(item.id, { end_date: end.value }); };
 
     const spacer = document.createElement("span");
     spacer.className = "spacer";
@@ -93,7 +100,7 @@ function render() {
       render();
     };
 
-    row2.append(sign, rec, spacer, del);
+    row2.append(sign, rec, end, spacer, del);
     li.append(tick, desc, amt, row2);
     list.append(li);
   });
