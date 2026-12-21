@@ -35,8 +35,9 @@ function signBtn(item, btn) {
 }
 
 function render() {
-  const list = $("#list");
+  const list = $("#list"), done = $("#done");
   list.innerHTML = "";
+  done.innerHTML = "";
   items.forEach((item) => {
     const li = document.createElement("li");
     li.className = item.paid ? "paid" : "";
@@ -104,8 +105,8 @@ function render() {
     (item.paid ? done : list).append(li);
   });
   const n = done.children.length;
-  qs("#doneWrap").hidden = n === 0;
-  qs("#doneCount").textContent = "(" + n + ")";
+  $("#doneWrap").hidden = n === 0;
+  $("#doneCount").textContent = "(" + n + ")";
   updateTotals();
 }
 
