@@ -13,11 +13,18 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
 body {
   min-height: 100vh;
-  padding: env(safe-area-inset-top) 16px calc(150px + env(safe-area-inset-bottom));
+  padding: 0 16px calc(150px + env(safe-area-inset-bottom));
   max-width: 560px; margin: 0 auto;
 }
-header { padding: 20px 0 8px; }
-h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0 0 12px; }
+header { padding: 4px 0 8px; }
+h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0; }
+.top {
+  position: sticky; top: 0; z-index: 5; background: var(--bg);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 14px) 0 10px;
+}
+h2.section { font-family: var(--serif); font-weight: 400; font-size: 20px; color: var(--muted); margin: 26px 0 0; }
+h2.section span { font-family: var(--sans); font-size: 14px; }
 .names { display: flex; align-items: center; gap: 8px; }
 .name {
   flex: 1; min-width: 0; background: transparent; color: var(--text);
@@ -72,8 +79,8 @@ button { font: inherit; color: var(--text); cursor: pointer; }
 .del { background: transparent; border: 0; color: var(--muted); font-size: 22px; padding: 4px 8px; }
 
 .add {
-  width: 100%; padding: 14px; border-radius: 14px; background: transparent;
-  border: 1px dashed var(--muted); color: var(--muted); font-size: 16px;
+  width: 44px; height: 44px; border-radius: 22px; background: var(--accent); border: 0;
+  color: #1a1918; font-size: 28px; line-height: 1; padding: 0 0 3px;
 }
 
 footer {

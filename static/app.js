@@ -45,9 +45,8 @@ function render() {
     tick.type = "checkbox"; tick.className = "tick"; tick.checked = item.paid;
     tick.onchange = () => {
       item.paid = tick.checked;
-      li.classList.toggle("paid", item.paid);
       patch(item.id, { paid: item.paid });
-      updateTotals();
+      render();
     };
 
     const desc = document.createElement("input");
@@ -102,8 +101,11 @@ function render() {
 
     row2.append(sign, rec, end, spacer, del);
     li.append(tick, desc, amt, row2);
-    list.append(li);
+    (item.paid ? done : list).append(li);
   });
+  const n = done.children.length;
+  qs("#doneWrap").hidden = n === 0;
+  qs("#doneCount").textContent = "(" + n + ")";
   updateTotals();
 }
 
@@ -119,7 +121,7 @@ $("#add").onclick = async () => {
   const item = await api("/api/items", "POST");
   items.unshift(item);
   render();
-  document.querySelector(".desc").focus();
+  document.querySelector("#list .desc").focus();
 };
 
 ["A", "B"].forEach((k) => {
