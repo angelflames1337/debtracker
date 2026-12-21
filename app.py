@@ -35,7 +35,8 @@ def init_db():
             sign INTEGER NOT NULL DEFAULT 1,      -- 1 = A borrowed, -1 = A spent
             paid INTEGER NOT NULL DEFAULT 0,
             recurring INTEGER NOT NULL DEFAULT 0,
-            paid_month TEXT
+            paid_month TEXT,
+            end_date TEXT
         );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
@@ -45,6 +46,9 @@ def init_db():
         INSERT OR IGNORE INTO settings VALUES ('name_b', 'Person B');
         """
     )
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(items)")]
+    if "end_date" not in cols:  # migrate existing databases
+        conn.execute("ALTER TABLE items ADD COLUMN end_date TEXT")
     conn.commit()
     conn.close()
 
@@ -57,16 +61,18 @@ def row_to_dict(r):
         "sign": r["sign"],
         "paid": bool(r["paid"]),
         "recurring": bool(r["recurring"]),
+        "end_date": r["end_date"] or "",
     }
 
 
 def reset_recurring():
     """Recurring items that were paid in an earlier month become unpaid again."""
-    month = date.today().strftime("%Y-%m")
+    today = date.today()
     db().execute(
         "UPDATE items SET paid = 0 WHERE recurring = 1 AND paid = 1 "
-        "AND (paid_month IS NULL OR paid_month != ?)",
-        (month,),
+        "AND (paid_month IS NULL OR paid_month != ?) "
+        "AND (end_date IS NULL OR end_date = '' OR end_date >= ?)",
+        (today.strftime("%Y-%m"), today.isoformat()),
     )
     db().commit()
 
@@ -112,6 +118,13 @@ def update_item(item_id):
     if "recurring" in data:
         fields.append("recurring = ?")
         values.append(1 if data["recurring"] else 0)
+    if "end_date" in data:
+        try:
+            ed = date.fromisoformat(str(data["end_date"])).isoformat() if data["end_date"] else None
+        except ValueError:
+            ed = None
+        fields.append("end_date = ?")
+        values.append(ed)
     if "paid" in data:
         fields.append("paid = ?")
         values.append(1 if data["paid"] else 0)
