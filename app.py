@@ -85,7 +85,7 @@ def index():
 @app.route("/api/state")
 def state():
     reset_recurring()
-    items = [row_to_dict(r) for r in db().execute("SELECT * FROM items ORDER BY id")]
+    items = [row_to_dict(r) for r in db().execute("SELECT * FROM items ORDER BY id DESC")]
     names = {r["key"]: r["value"] for r in db().execute("SELECT * FROM settings")}
     return jsonify(items=items, name_a=names["name_a"], name_b=names["name_b"])
 
