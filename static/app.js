@@ -117,10 +117,9 @@ async function load() {
 
 $("#add").onclick = async () => {
   const item = await api("/api/items", "POST");
-  items.push(item);
+  items.unshift(item);
   render();
-  const descs = document.querySelectorAll(".desc");
-  descs[descs.length - 1].focus();
+  document.querySelector(".desc").focus();
 };
 
 ["A", "B"].forEach((k) => {
