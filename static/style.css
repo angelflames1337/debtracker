@@ -103,3 +103,10 @@ footer {
 .tag { font-size: 12px; padding: 3px 10px; border-radius: 10px; border: 1px solid var(--line); }
 .tag.added { color: var(--green); border-color: var(--green); }
 .tag.removed { color: var(--accent); border-color: var(--accent); }
+
+.actions { display: flex; align-items: center; gap: 10px; }
+.bell {
+  width: 44px; height: 44px; border-radius: 22px; background: transparent;
+  border: 1px solid var(--line); color: var(--muted); display: grid; place-items: center; padding: 0;
+}
+.bell.on { color: var(--accent); border-color: var(--accent); }

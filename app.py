@@ -1,11 +1,15 @@
+import base64
 import csv
+import json
 import os
 import sqlite3
 import threading
 import urllib.request
 from datetime import date, datetime, timezone
 
-from flask import Flask, g, jsonify, render_template, request
+from cryptography.hazmat.primitives import serialization
+from flask import Flask, g, jsonify, render_template, request, send_from_directory
+from py_vapid import Vapid
 
 DB_PATH = os.environ.get("DB_PATH", "/data/debts.db")
 os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -16,6 +20,11 @@ LOG_PATH = os.environ.get("LOG_PATH", os.path.join(os.path.dirname(DB_PATH), "hi
 # in the container environment; leave it unset to disable. NTFY_TOKEN is optional.
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
+# Web push (notifications from the installed home-screen app itself). The VAPID key pair is
+# created on first start and kept in the data folder; deleting it means everyone has to
+# turn the bell on again.
+VAPID_PRIVATE = os.environ.get("VAPID_PRIVATE_FILE", os.path.join(os.path.dirname(DB_PATH), "vapid_private.pem"))
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@debtracker.0040183.xyz")
 LOG_FIELDS = ["timestamp_utc", "action", "description", "amount", "type", "monthly"]
 
 app = Flask(__name__)
@@ -54,6 +63,11 @@ def init_db():
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS push_subs (
+            endpoint TEXT PRIMARY KEY,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL
+        );
         INSERT OR IGNORE INTO settings VALUES ('name_a', 'Person A');
         INSERT OR IGNORE INTO settings VALUES ('name_b', 'Person B');
         """
@@ -87,13 +101,66 @@ def log_event(action, r):
         print("could not write log:", e, flush=True)
 
 
+def init_vapid():
+    if not os.path.exists(VAPID_PRIVATE):
+        v = Vapid()
+        v.generate_keys()
+        v.save_key(VAPID_PRIVATE)
+        os.chmod(VAPID_PRIVATE, 0o600)
+    v = Vapid.from_file(VAPID_PRIVATE)
+    raw = v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def push_worker(subs, payload):
+    """Deliver one payload to each subscription; drop subscriptions the push service says are gone."""
+    from pywebpush import WebPushException, webpush
+
+    dead = []
+    for sub in subs:
+        try:
+            webpush(
+                {"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+                data=payload,
+                vapid_private_key=VAPID_PRIVATE,
+                vapid_claims={"sub": VAPID_SUBJECT},
+                ttl=86400,
+                timeout=10,
+            )
+        except WebPushException as e:
+            code = getattr(e.response, "status_code", None)
+            if code in (404, 410):
+                dead.append(sub["endpoint"])
+            else:
+                print("web push failed:", e, flush=True)
+        except Exception as e:
+            print("web push failed:", e, flush=True)
+    if dead:
+        conn = sqlite3.connect(DB_PATH)
+        conn.executemany("DELETE FROM push_subs WHERE endpoint = ?", [(d,) for d in dead])
+        conn.commit()
+        conn.close()
+
+
+def send_push(subs, body):
+    if subs:
+        payload = json.dumps({"title": "Debt tracker", "body": body})
+        threading.Thread(target=push_worker, args=(subs, payload), daemon=True).start()
+
+
 def notify(label, r, tags):
-    """Send a short ntfy message in the background. Never blocks or breaks the app."""
-    if not NTFY_URL:
-        return
+    """Tell other devices (web push) and ntfy about a change. Never blocks or breaks the app."""
     name_a = db().execute("SELECT value FROM settings WHERE key = 'name_a'").fetchone()["value"]
     who = f"{name_a} {'borrowed' if r['sign'] > 0 else 'spent'}"
     message = f"{label}: {r['description']} - {r['amount']:.2f} ({who})"
+
+    # The device that made the change does not need a notification about it.
+    mine = request.headers.get("X-Push-Endpoint", "")
+    subs = [dict(x) for x in db().execute("SELECT * FROM push_subs") if x["endpoint"] != mine]
+    send_push(subs, message)
+
+    if not NTFY_URL:
+        return
     # Python's default User-Agent is blocked by many proxies/WAFs (403), so send a normal one.
     headers = {"Title": "Debt tracker", "Tags": tags,
                "User-Agent": "Mozilla/5.0 (compatible; debtracker/1.0)"}
@@ -260,6 +327,45 @@ def read_log():
     return jsonify(entries=entries[::-1][:1000])
 
 
+@app.route("/sw.js")
+def service_worker():
+    resp = send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/api/push/key")
+def push_key():
+    return jsonify(key=VAPID_PUBLIC)
+
+
+@app.route("/api/push/subscribe", methods=["POST"])
+def push_subscribe():
+    data = request.get_json(force=True)
+    endpoint = str(data.get("endpoint", ""))
+    keys = data.get("keys") or {}
+    if not endpoint.startswith("https://") or not keys.get("p256dh") or not keys.get("auth"):
+        return jsonify(error="bad subscription"), 400
+    is_new = db().execute("SELECT 1 FROM push_subs WHERE endpoint = ?", (endpoint,)).fetchone() is None
+    db().execute(
+        "INSERT OR REPLACE INTO push_subs (endpoint, p256dh, auth) VALUES (?, ?, ?)",
+        (endpoint, str(keys["p256dh"]), str(keys["auth"])),
+    )
+    db().commit()
+    if is_new:  # confirm to the person that it works
+        send_push([{"endpoint": endpoint, "p256dh": keys["p256dh"], "auth": keys["auth"]}],
+                  "Notifications are on for this device.")
+    return jsonify(ok=True)
+
+
+@app.route("/api/push/unsubscribe", methods=["POST"])
+def push_unsubscribe():
+    data = request.get_json(force=True)
+    db().execute("DELETE FROM push_subs WHERE endpoint = ?", (str(data.get("endpoint", "")),))
+    db().commit()
+    return jsonify(ok=True)
+
+
 @app.route("/manifest.webmanifest")
 def manifest():
     return jsonify(
@@ -277,6 +383,7 @@ def manifest():
 
 
 init_db()
+VAPID_PUBLIC = init_vapid()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8000)

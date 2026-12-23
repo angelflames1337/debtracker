@@ -1,10 +1,14 @@
 const $ = (s) => document.querySelector(s);
 let items = [], nameA = "Person A", nameB = "Person B";
 
+const storedEndpoint = () => { try { return localStorage.getItem("pushEndpoint") || ""; } catch (e) { return ""; } };
+const storeEndpoint = (v) => { try { v ? localStorage.setItem("pushEndpoint", v) : localStorage.removeItem("pushEndpoint"); } catch (e) {} };
+
+// The server skips this device when it sends "someone changed something" notifications.
 const api = (url, method = "GET", body) =>
   fetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Push-Endpoint": storedEndpoint() },
     body: body ? JSON.stringify(body) : undefined,
   }).then((r) => r.json());
 
@@ -138,3 +142,67 @@ $("#add").onclick = async () => {
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 load();
+
+// ---- Push notifications (bell button) ----
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let pushOn = false;
+
+function keyToBytes(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function refreshBell() {
+  let sub = null;
+  if (pushSupported) {
+    const reg = await navigator.serviceWorker.ready;
+    sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission !== "granted") sub = null;
+    if (sub) {
+      storeEndpoint(sub.endpoint);
+      api("/api/push/subscribe", "POST", sub.toJSON()); // keep the server's copy in step
+    } else {
+      storeEndpoint("");
+    }
+  }
+  pushOn = !!sub;
+  $("#push").classList.toggle("on", pushOn);
+  $("#push").title = pushOn ? "Notifications on (tap to turn off)" : "Turn on notifications";
+}
+
+$("#push").onclick = async () => {
+  if (!pushSupported) {
+    alert("On iPhone, open this app from the Home Screen icon (Share > Add to Home Screen), then tap the bell again.");
+    return;
+  }
+  try {
+    if (pushOn) {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await api("/api/push/unsubscribe", "POST", { endpoint: sub.endpoint });
+        await sub.unsubscribe();
+      }
+    } else {
+      // Ask first: iOS only shows the prompt while the tap is still fresh.
+      const perm = await Notification.requestPermission();
+      const reg = await navigator.serviceWorker.ready;
+      if (perm !== "granted") {
+        alert("Notifications are blocked. Allow them for this app in your device's Settings > Notifications.");
+        return;
+      }
+      const { key } = await api("/api/push/key");
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(key) });
+      storeEndpoint(sub.endpoint);
+      await api("/api/push/subscribe", "POST", sub.toJSON());
+    }
+  } catch (e) {
+    alert("Could not change notifications: " + e.message);
+  }
+  refreshBell();
+};
+
+if (pushSupported) {
+  navigator.serviceWorker.register("/sw.js").then(refreshBell).catch(() => {});
+}

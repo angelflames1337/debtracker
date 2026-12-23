@@ -9,14 +9,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Debts">
   <link rel="apple-touch-icon" href="/static/icon-180.png">
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="stylesheet" href="/static/style.css">
   <title>Debt Tracker</title>
 </head>
 <body>
   <div class="top">
     <h1>Debt tracker</h1>
-    <button id="add" class="add" aria-label="Add line">+</button>
+    <div class="actions">
+      <button id="push" class="bell" aria-label="Notifications" title="Notifications">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      </button>
+      <button id="add" class="add" aria-label="Add line">+</button>
+    </div>
   </div>
   <header>
     <div class="names">
