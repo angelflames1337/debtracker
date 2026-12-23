@@ -1,6 +1,8 @@
 import csv
 import os
 import sqlite3
+import threading
+import urllib.request
 from datetime import date, datetime, timezone
 
 from flask import Flask, g, jsonify, render_template, request
@@ -10,6 +12,10 @@ os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 # Plain CSV next to the database. The app only appends to it and only reads it back;
 # to edit or clear it, change the file in the mounted folder on the host.
 LOG_PATH = os.environ.get("LOG_PATH", os.path.join(os.path.dirname(DB_PATH), "history.csv"))
+# Optional push notifications via ntfy. Set NTFY_URL (e.g. https://ntfy.example.com/topic)
+# in the container environment; leave it unset to disable. NTFY_TOKEN is optional.
+NTFY_URL = os.environ.get("NTFY_URL", "").strip()
+NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
 LOG_FIELDS = ["timestamp_utc", "action", "description", "amount", "type", "monthly"]
 
 app = Flask(__name__)
@@ -79,6 +85,31 @@ def log_event(action, r):
             ])
     except OSError as e:
         print("could not write log:", e, flush=True)
+
+
+def notify(label, r, tags):
+    """Send a short ntfy message in the background. Never blocks or breaks the app."""
+    if not NTFY_URL:
+        return
+    name_a = db().execute("SELECT value FROM settings WHERE key = 'name_a'").fetchone()["value"]
+    who = f"{name_a} {'borrowed' if r['sign'] > 0 else 'spent'}"
+    message = f"{label}: {r['description']} - {r['amount']:.2f} ({who})"
+    headers = {"Title": "Debt tracker", "Tags": tags}
+    if NTFY_TOKEN:
+        headers["Authorization"] = "Bearer " + NTFY_TOKEN
+
+    def send():
+        try:
+            req = urllib.request.Request(NTFY_URL, data=message.encode("utf-8"), headers=headers)
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception as e:  # network or server problems must not affect the app
+            print("ntfy failed:", e, flush=True)
+
+    threading.Thread(target=send, daemon=True).start()
+
+
+def is_complete(r):
+    return r["amount"] > 0 and r["description"].strip() != ""
 
 
 def row_to_dict(r):
@@ -166,8 +197,14 @@ def update_item(item_id):
         r = db().execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if r and not r["logged"] and r["amount"] > 0 and r["description"].strip():
             log_event("added", r)
+            notify("Added", r, "heavy_plus_sign")
             db().execute("UPDATE items SET logged = 1 WHERE id = ?", (item_id,))
             db().commit()
+        if "paid" in data and r and is_complete(r):
+            if data["paid"]:
+                notify("Paid", r, "white_check_mark")
+            else:
+                notify("Unmarked as paid", r, "leftwards_arrow_with_hook")
     return jsonify(ok=True)
 
 
@@ -178,6 +215,7 @@ def delete_item(item_id):
     db().commit()
     if r and r["logged"]:
         log_event("removed", r)
+        notify("Deleted", r, "wastebasket")
     return jsonify(ok=True)
 
 
