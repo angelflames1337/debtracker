@@ -1,11 +1,16 @@
+import csv
 import os
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 
 from flask import Flask, g, jsonify, render_template, request
 
 DB_PATH = os.environ.get("DB_PATH", "/data/debts.db")
 os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+# Plain CSV next to the database. The app only appends to it and only reads it back;
+# to edit or clear it, change the file in the mounted folder on the host.
+LOG_PATH = os.environ.get("LOG_PATH", os.path.join(os.path.dirname(DB_PATH), "history.csv"))
+LOG_FIELDS = ["timestamp_utc", "action", "description", "amount", "type", "monthly"]
 
 app = Flask(__name__)
 
@@ -36,7 +41,8 @@ def init_db():
             paid INTEGER NOT NULL DEFAULT 0,
             recurring INTEGER NOT NULL DEFAULT 0,
             paid_month TEXT,
-            end_date TEXT
+            end_date TEXT,
+            logged INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
@@ -49,8 +55,30 @@ def init_db():
     cols = [r[1] for r in conn.execute("PRAGMA table_info(items)")]
     if "end_date" not in cols:  # migrate existing databases
         conn.execute("ALTER TABLE items ADD COLUMN end_date TEXT")
+    if "logged" not in cols:  # lines that already exist are not logged retroactively
+        conn.execute("ALTER TABLE items ADD COLUMN logged INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE items SET logged = 1")
     conn.commit()
     conn.close()
+
+
+def log_event(action, r):
+    try:
+        new_file = not os.path.exists(LOG_PATH) or os.path.getsize(LOG_PATH) == 0
+        with open(LOG_PATH, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new_file:
+                w.writerow(LOG_FIELDS)
+            w.writerow([
+                datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                action,
+                r["description"],
+                r["amount"],
+                "borrowed" if r["sign"] > 0 else "spent",
+                "yes" if r["recurring"] else "no",
+            ])
+    except OSError as e:
+        print("could not write log:", e, flush=True)
 
 
 def row_to_dict(r):
@@ -133,13 +161,22 @@ def update_item(item_id):
     if fields:
         db().execute(f"UPDATE items SET {', '.join(fields)} WHERE id = ?", (*values, item_id))
         db().commit()
+        # A new line starts blank, so it counts as "added" once it has an amount.
+        r = db().execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if r and not r["logged"] and r["amount"] > 0:
+            log_event("added", r)
+            db().execute("UPDATE items SET logged = 1 WHERE id = ?", (item_id,))
+            db().commit()
     return jsonify(ok=True)
 
 
 @app.route("/api/items/<int:item_id>", methods=["DELETE"])
 def delete_item(item_id):
+    r = db().execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     db().execute("DELETE FROM items WHERE id = ?", (item_id,))
     db().commit()
+    if r and r["logged"]:
+        log_event("removed", r)
     return jsonify(ok=True)
 
 
@@ -152,6 +189,34 @@ def set_names():
             db().execute("UPDATE settings SET value = ? WHERE key = ?", (val, key))
     db().commit()
     return jsonify(ok=True)
+
+
+@app.route("/log")
+def log_page():
+    return render_template("log.html")
+
+
+@app.route("/api/log")
+def read_log():
+    """Read-only view of the history file, newest first."""
+    entries = []
+    try:
+        with open(LOG_PATH, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                try:
+                    entries.append({
+                        "time": row["timestamp_utc"],
+                        "action": row["action"],
+                        "description": row["description"],
+                        "amount": float(row["amount"]),
+                        "type": row["type"],
+                        "monthly": row["monthly"] == "yes",
+                    })
+                except (KeyError, TypeError, ValueError):
+                    continue  # skip rows that were hand-edited badly
+    except FileNotFoundError:
+        pass
+    return jsonify(entries=entries[::-1][:1000])
 
 
 @app.route("/manifest.webmanifest")
