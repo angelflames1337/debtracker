@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1a1918">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <title>History</title>
+</head>
+<body>
+  <div class="top">
+    <h1>History</h1>
+    <a class="back" href="/">Back</a>
+  </div>
+  <p class="legend">Read-only. Newest first.</p>
+  <ul id="log" class="log"></ul>
+  <p id="empty" class="legend" hidden>Nothing logged yet.</p>
+
+  <script>
+    fetch("/api/log").then(function (r) { return r.json(); }).then(function (data) {
+      var ul = document.getElementById("log");
+      document.getElementById("empty").hidden = data.entries.length > 0;
+      data.entries.forEach(function (e) {
+        var li = document.createElement("li");
+        var added = e.action === "added";
+
+        var tag = document.createElement("span");
+        tag.className = "tag " + (added ? "added" : "removed");
+        tag.textContent = added ? "Added" : "Removed";
+
+        var desc = document.createElement("span");
+        desc.className = "ldesc";
+        desc.textContent = e.description || "(no description)";
+
+        var amt = document.createElement("span");
+        amt.className = "lamt";
+        amt.textContent = (e.type === "spent" ? "\u2212" : "+") +
+          e.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        var meta = document.createElement("span");
+        meta.className = "lmeta";
+        var d = new Date(e.time);
+        meta.textContent = (isNaN(d) ? e.time : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })) +
+          (e.monthly ? " \u00b7 monthly" : "");
+
+        li.append(tag, desc, amt, meta);
+        ul.append(li);
+      });
+    });
+  </script>
+</body>
+</html>
