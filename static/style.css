@@ -93,3 +93,13 @@ footer {
 .total { font-family: var(--serif); font-size: 40px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .total.neg { color: var(--green); }
 .summary { color: var(--muted); font-size: 14px; margin-top: 2px; }
+
+.loglink, .back { color: var(--accent); font-size: 14px; text-decoration: none; display: inline-block; margin-top: 10px; }
+.back { margin: 0; font-size: 16px; }
+.log li { grid-template-columns: auto 1fr auto; }
+.log .ldesc { overflow-wrap: anywhere; }
+.log .lamt { font-variant-numeric: tabular-nums; }
+.log .lmeta { grid-column: 1 / 4; color: var(--muted); font-size: 13px; }
+.tag { font-size: 12px; padding: 3px 10px; border-radius: 10px; border: 1px solid var(--line); }
+.tag.added { color: var(--green); border-color: var(--green); }
+.tag.removed { color: var(--accent); border-color: var(--accent); }
