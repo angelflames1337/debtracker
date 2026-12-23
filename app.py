@@ -94,7 +94,9 @@ def notify(label, r, tags):
     name_a = db().execute("SELECT value FROM settings WHERE key = 'name_a'").fetchone()["value"]
     who = f"{name_a} {'borrowed' if r['sign'] > 0 else 'spent'}"
     message = f"{label}: {r['description']} - {r['amount']:.2f} ({who})"
-    headers = {"Title": "Debt tracker", "Tags": tags}
+    # Python's default User-Agent is blocked by many proxies/WAFs (403), so send a normal one.
+    headers = {"Title": "Debt tracker", "Tags": tags,
+               "User-Agent": "Mozilla/5.0 (compatible; debtracker/1.0)"}
     if NTFY_TOKEN:
         headers["Authorization"] = "Bearer " + NTFY_TOKEN
 
