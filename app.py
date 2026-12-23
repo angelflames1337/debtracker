@@ -161,9 +161,10 @@ def update_item(item_id):
     if fields:
         db().execute(f"UPDATE items SET {', '.join(fields)} WHERE id = ?", (*values, item_id))
         db().commit()
-        # A new line starts blank, so it counts as "added" once it has an amount.
+        # A new line starts blank, so it counts as "added" only once it has
+        # both a description and an amount.
         r = db().execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-        if r and not r["logged"] and r["amount"] > 0:
+        if r and not r["logged"] and r["amount"] > 0 and r["description"].strip():
             log_event("added", r)
             db().execute("UPDATE items SET logged = 1 WHERE id = ?", (item_id,))
             db().commit()
